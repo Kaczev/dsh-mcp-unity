@@ -28,9 +28,15 @@ test('inventory is read-only, sanitized, includes unknown processes and marks se
 test('unified actions route explicitly and connection target remains read-only', async () => {
   const ctx = { configEditor: { configuration: () => [{ entry: { options: { name: 'dsh-unity-mcp' } }, inherited: { projectPath: 'old' }, override: { projectPath: 'selected' } }] } };
   assert.equal(connectionTarget(ctx).projectPath, 'selected');
-  const tool = projectTool(ctx); assert.equal(tool.name, 'unity_project');
-  assert.throws(() => tool.execute({ action: 'list', projectPath: 'x' }), /accepts no/);
-  assert.throws(() => tool.execute({ action: 'close', editorPath: 'x' }), /only used/);
+  const agent = {}, signal = new AbortController().signal;
+  const bound = { status: 'connected' };
+  const tool = projectTool(ctx, { bind: (a, input, s) => { assert.equal(a, agent); assert.equal(s, signal); assert.equal(input.projectPath, 'explicit'); return bound; }, unbind: a => { assert.equal(a, agent); return { status: 'unbound' }; } });
+  assert.equal(tool.name, 'unity_project');
+  await assert.rejects(tool.execute({ action: 'list', projectPath: 'x' }), /accepts no/);
+  await assert.rejects(tool.execute({ action: 'unbind', timeoutMs: 1000 }), /accepts no/);
+  await assert.rejects(tool.execute({ action: 'close', editorPath: 'x' }), /only used/);
+  assert.equal(await tool.execute({ action: 'bind', projectPath: 'explicit' }, { agent, signal }), bound);
+  assert.deepEqual(await tool.execute({ action: 'unbind' }, { agent }), { status: 'unbound' });
   await assert.rejects(manageProject({ action: 'close' }), /required/);
   for (const action of ['save', 'close']) assert.equal(await manageProject({ action, projectPath: 'explicit' }, {}, { request: async (input, received) => { assert.equal(input.projectPath, 'explicit'); return received; } }), action);
   assert.equal(await manageProject({ action: 'open', projectPath: 'explicit' }, {}, { open: async () => 'opened' }), 'opened');

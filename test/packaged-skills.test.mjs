@@ -9,7 +9,8 @@ const directory = new URL('../skills/', import.meta.url);
 
 test('all packaged skills retain metadata, body and resolvable resource bases', () => {
   const skills = readPackagedSkills(directory);
-  assert.deepEqual(skills.map(s => s.name), ['unity']);
+  assert.deepEqual(skills.map(s => s.name), ['unity', 'unity-project-context', 'unity-install-codergamester', 'unity-scene-and-code',
+    'unity-ui-and-input', 'unity-gameplay-and-assets', 'unity-verification-and-recovery']);
   for (const skill of skills) {
     assert.equal(skill.source, 'runtime');
     assert.deepEqual(skill.invocation, { modelInvocable: true, userInvocable: true });
@@ -19,7 +20,6 @@ test('all packaged skills retain metadata, body and resolvable resource bases', 
   }
   const entry = readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
   assert.match(entry, /inject =.*'skills'/);
-  assert.ok(entry.indexOf('installPackagedSkills(ctx,') < entry.indexOf('await mcp.apply'));
 });
 
 test('effects dispose exactly their own registrations and permit repeated enable', () => {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-unity-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Unity and Tuanjie editor tools for DSH, powered by CoderGamester/mcp-unity with per-agent lazy loading.",
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,14 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
-    "skills/unity",
+    "skills/INDEX.md",
+    "skills/unity/SKILL.md",
+    "skills/unity-project-context/SKILL.md",
+    "skills/unity-install-codergamester/SKILL.md",
+    "skills/unity-scene-and-code/SKILL.md",
+    "skills/unity-ui-and-input/SKILL.md",
+    "skills/unity-gameplay-and-assets/SKILL.md",
+    "skills/unity-verification-and-recovery/SKILL.md",
     "index.mjs",
     "lib",
     "engine",
@@ -40,7 +47,7 @@
     }
   },
   "scripts": {
-    "check": "node --check index.mjs && node --check lib/capture-window.mjs && node --check lib/project.mjs && node --check lib/connection.mjs && node --check lib/engine-tools.mjs && node --check lib/lazy-tools.mjs && node --check lib/configure-project.mjs && node --check lib/open-project.mjs && node --check lib/project-lifecycle.mjs && node --check lib/install-codergamester.mjs && node --check lib/packaged-skills.mjs",
+    "check": "node --check index.mjs && node --check lib/capture-window.mjs && node --check lib/project.mjs && node --check lib/connection.mjs && node --check lib/engine-tools.mjs && node --check lib/lazy-tools.mjs && node --check lib/configure-project.mjs && node --check lib/open-project.mjs && node --check lib/project-lifecycle.mjs && node --check lib/install-codergamester.mjs && node --check lib/packaged-skills.mjs && node --check lib/session-bindings.mjs && node --check lib/editor-identity.mjs && node --check lib/one-shot-tunnel.mjs && node --check lib/private-bridge.mjs",
     "test": "node --test test/*.test.mjs",
     "build": "npm run check",
     "pack:check": "npm pack --dry-run --json"
@@ -57,6 +64,7 @@
     "@deepseek-ai/cordis": "^4.0.5",
     "@deepseek-ai/dsh-config-editor": "^0.2.1-rc.3",
     "@deepseek-ai/dsh-scope": "^0.2.1-rc.3",
+    "@deepseek-ai/dsh-skill": "0.2.1-rc.3",
     "@deepseek-ai/dsh-tools": "^0.2.1-rc.3"
   }
 }

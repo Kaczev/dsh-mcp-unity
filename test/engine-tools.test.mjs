@@ -21,6 +21,20 @@ test('target and dangerous defaults fail before any upstream mutation', () => {
   assert.equal(normalizeEngineArgs('reparent_gameobject', { instanceId: 1, newParent: null }).worldPositionStays, true);
   assert.equal(normalizeEngineArgs('delete_gameobject', { objectPath: '/Root/Child' }).objectPath, 'Root/Child');
 });
+test('reparent accepts the live nullable schema without weakening parent checks', async () => {
+  const tool = createEngineTools([raw('reparent_gameobject', {
+    instanceId: { type: 'number' }, newParent: { type: ['string', 'null'] },
+    newParentId: { type: ['number', 'null'] }, worldPositionStays: { type: 'boolean' },
+  })])[0];
+  const sent = async args => JSON.parse((await tool.execute({ instanceId: 1, ...args })).content[0].text).args;
+  for (const parent of [{ newParent: 'Root' }, { newParent: null }, { newParentId: -2 }]) {
+    assert.deepEqual(await sent(parent), { instanceId: 1, worldPositionStays: true, ...parent });
+  }
+  assert.deepEqual(await sent({ newParentId: null }), { instanceId: 1, newParent: null, worldPositionStays: true });
+  for (const parent of [{}, { newParent: ' ' }, { newParent: 2 }, { newParentId: 1.5 }, { newParentId: 0 }, { newParentId: '2' }, { newParent: null, newParentId: 2 }, { newParent: null, worldPositionStays: false }]) {
+    await assert.rejects(sent(parent));
+  }
+});
 test('bounded read defaults preserve explicit detailed requests', () => {
   assert.deepEqual(normalizeEngineArgs('get_gameobject', { idOrName: '42' }), { idOrName: '42', maxDepth: 0, includeComponents: true, includeComponentProperties: false });
   assert.equal(normalizeEngineArgs('get_gameobject', { idOrName: '42', includeComponentProperties: true }).includeComponentProperties, true);

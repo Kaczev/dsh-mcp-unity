@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Context, Service } from '@deepseek-ai/cordis';
-import { privateBridgeContext } from '../index.mjs';
+import { privateBridgeContext } from '../lib/private-bridge.mjs';
 import { matchesSkillResult, matchesSkillInvocation } from '../lib/packaged-skills.mjs';
 
 const skill = { name: 'unity', content: '\nUse Unity.\n', resourceBase: { kind: 'directory', path: '/A&B/<unity>/' } };

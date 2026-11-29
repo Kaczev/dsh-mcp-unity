@@ -10,8 +10,12 @@
 - [test/capture-window.test.mjs](test/capture-window.test.mjs): Unicode output, process identity and image validation.
 - [scripts/verify-window.mjs](scripts/verify-window.mjs): read-only live capture probe; requires exactly one identifiable editor.
 - [README.md](README.md): engine prerequisites, DSH setup and tool loading.
-- [lib/project.mjs](lib/project.mjs): read-only editor inventory, configured target and unified project lifecycle tool.
+- [lib/project.mjs](lib/project.mjs): read-only editor inventory, separate profile hints and session binding, and project action routing.
 - [test/project.test.mjs](test/project.test.mjs): inventory privacy/read-only checks and action routing.
+- [lib/session-bindings.mjs](lib/session-bindings.mjs): one target per session, explicit startup/recovery, and generation cleanup; [binding tests](test/session-bindings.test.mjs).
+- [lib/editor-identity.mjs](lib/editor-identity.mjs): Windows process instance, loopback listener, and established socket ownership checks; [identity tests](test/editor-identity.test.mjs).
+- [lib/one-shot-tunnel.mjs](lib/one-shot-tunnel.mjs): forwards the WebSocket upgrade and frames over one verified socket; [tunnel tests](test/one-shot-tunnel.test.mjs).
+- [lib/private-bridge.mjs](lib/private-bridge.mjs): private stdio MCP lifecycle and tool discovery.
 - [scripts/measure-tools.mjs](scripts/measure-tools.mjs): compare local tool schema UTF-8 bytes against v0.0.5 (not token counts).
 - [scripts/verify-project.mjs](scripts/verify-project.mjs): isolated editor inventory/open/status/save/close validation.
 - [docs/release-v0.0.6.md](docs/release-v0.0.6.md): consolidated tool migration and actual verification.
@@ -28,20 +32,19 @@
 - [test/open-project.test.mjs](test/open-project.test.mjs): project launch safety and version checks.
 - [docs/release-v0.0.3.md](docs/release-v0.0.3.md): launch tool release and verification limits.
 - [lib/connection.mjs](lib/connection.mjs): server discovery and stdio connection mapping.
-- [lib/configure-project.mjs](lib/configure-project.mjs): validate project paths and persist connection through configEditor.
+- [lib/configure-project.mjs](lib/configure-project.mjs): validate and save profile hints without binding a session.
 - [test/configure-project.test.mjs](test/configure-project.test.mjs): configuration safety and concurrency checks.
 - [docs/release-v0.0.2.md](docs/release-v0.0.2.md): configuration tool release and live verification.
 - [docs/release-v0.0.8.md](docs/release-v0.0.8.md): asynchronous MCP discovery visibility fix and regression evidence.
-- [lib/lazy-tools.mjs](lib/lazy-tools.mjs): private MCP discovery, per-agent skill activation, named tool groups, reconnect and disposal.
+- [lib/lazy-tools.mjs](lib/lazy-tools.mjs): per-agent skill activation, tool groups, and current binding visibility.
 - [test/connection.test.mjs](test/connection.test.mjs), [test/lazy-tools.test.mjs](test/lazy-tools.test.mjs): offline verification.
 - [test/runtime.test.mjs](test/runtime.test.mjs): offline Cordis checks for cold agents, skill-only activation, group loading, fork isolation, reconnects and disposal.
 - [docs/design/icon.html](docs/design/icon.html): canonical Krea icon preview.
 - [docs/release-v0.0.1.md](docs/release-v0.0.1.md): release notes, verification and dependency audit limits.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): upstream and artwork provenance.
 
-- [unity](skills/unity/SKILL.md)：Unity / Tuanjie 日常操作入口：只读工程列表、编辑器与场景连接核对、保存关闭、写后回读及 Play 验收。
-
-- [lib/packaged-skills.mjs](lib/packaged-skills.mjs)：随包技能解析、注册与卸载清理；[回归测试](test/packaged-skills.test.mjs)。
+- [Skill catalog](skills/INDEX.md): Unity / Tuanjie entry point and six task-specific skills.
+- [lib/packaged-skills.mjs](lib/packaged-skills.mjs): packaged skill parsing and entry registration; [packaging tests](test/packaged-skills.test.mjs).
 - [docs/release-v0.0.10.md](docs/release-v0.0.10.md)：随包技能归属、迁移与本次验证范围。
 
 - [0.0.11 release notes](docs/release-v0.0.11.md): English skill documentation and verification scope.

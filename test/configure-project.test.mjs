@@ -9,11 +9,12 @@ test('configure validates before edit, preserves settings and detects races', as
   const root = await mkdtemp(path.join(os.tmpdir(), 'unity-config-'));
   try {
     const entry = { options: { name: 'dsh-unity-mcp' } };
-    let raw = { projectPath: 'old', serverPath: 'old', port: 12, lazyTools: false, unknown: 42 }, edits = 0, race = false;
+    const inherited = { projectPath: 'old', serverPath: 'old', host: 'localhost' };
+    let raw = { port: 12, lazyTools: false, unknown: 42 }, edits = 0, race = false;
     const ctx = { configEditor: {
       entries: () => [entry],
-      configuration: () => [{ entry, inherited: {}, override: { ...raw } }],
-      edit: async (_, change) => { if (race) raw.port++; const next = change({ ...raw }, {}); edits++; raw = next; }
+      configuration: () => [{ entry, inherited, override: { ...raw } }],
+      edit: async (_, change) => { if (race) raw.port++; const next = change({ ...raw }, inherited); edits++; raw = next; }
     } };
     const tool = configurationTool(ctx);
     await assert.rejects(tool.execute({ projectPath: 'relative' }), /absolute/);
