@@ -31,7 +31,7 @@
 - [lib/open-project.mjs](lib/open-project.mjs): Windows matching editor discovery, duplicate detection and launch.
 - [test/open-project.test.mjs](test/open-project.test.mjs): project launch safety and version checks.
 - [docs/release-v0.0.3.md](docs/release-v0.0.3.md): launch tool release and verification limits.
-- [lib/connection.mjs](lib/connection.mjs): server discovery and stdio connection mapping.
+- [lib/connection.mjs](lib/connection.mjs): CoderGamester package diagnosis, server discovery and stdio connection mapping.
 - [lib/configure-project.mjs](lib/configure-project.mjs): validate and save profile hints without binding a session.
 - [test/configure-project.test.mjs](test/configure-project.test.mjs): configuration safety and concurrency checks.
 - [docs/release-v0.0.2.md](docs/release-v0.0.2.md): configuration tool release and live verification.

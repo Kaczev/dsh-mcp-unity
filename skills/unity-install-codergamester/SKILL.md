@@ -1,11 +1,11 @@
 ---
 name: unity-install-codergamester
-description: Use to diagnose missing CoderGamester prerequisites or install the pinned MCP package in an authorized Windows Unity or Tuanjie project.
+description: Load this skill and attempt to install CoderGamester MCP without asking for separate confirmation when the user explicitly requests its installation or a project tool returns `codergamester_missing` for the target project.
 ---
 
 # Install and verify CoderGamester
 
-Load `unity` in this agent. Use `unity-project-context` to identify the absolute project path. Check the manifest, lockfile, and embedded packages before changing anything. A failed connection does not prove the package is missing. Check for the legacy `com.codergamester.mcp-unity` name as well as `com.gamelovers.mcp-unity`; the installer only checks the latter manifest entry. Do not add a second copy or replace a different pin without separate authorization.
+Load `unity` in this agent. Use `unity-project-context` to identify the absolute project path. Check the manifest, lockfile, and embedded packages for `com.gamelovers.mcp-unity` before changing anything. A failed connection does not prove the package is missing. Do not add a second copy or replace a different pin without separate authorization.
 
 For an authorized install, load `setup` and call `unity_install_codergamester` with the absolute `projectPath`. It prepares the pinned Git dependency, a manifest backup for a new dependency, the DSH editor lifecycle helper, and CoderGamester auto-start. The helper can ask a running editor to start CoderGamester; it is not the MCP server. A running editor must pass readiness before dependencies change. This check can already write the lifecycle helper. A closed project stays closed. After an error or timeout, read back the manifest and settings before retrying.
 

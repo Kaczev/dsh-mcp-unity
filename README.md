@@ -17,7 +17,7 @@
 需要 Node.js 22+、DSH `>=0.2.1-rc.3 <0.3.0`。当前 npm 发布版可在 DSH 插件管理中安装：
 
 ```text
-dsh-unity-mcp@0.1.2
+dsh-unity-mcp@0.1.4
 ```
 
 本地工程管理目前只支持 Windows。上游声明 Unity 2022.3+；本插件已在独立团结工程中验证，但不能保证所有 Unity / Tuanjie 版本都兼容。
@@ -91,7 +91,7 @@ dsh-unity-mcp@0.1.2
 | `authTokenPath` | 空 | 可选认证文件绝对路径；不在配置中存 token |
 | `toolCallTimeoutMs` | `120000` | 上游 MCP 调用超时，1000–600000 毫秒；不控制本地工程打开的等待时间 |
 
-插件从工程的 `Packages` 或 `Library/PackageCache` 发现服务器，兼容 `com.gamelovers.mcp-unity` 和 `com.codergamester.mcp-unity` 目录名。存在多个缓存版本时需明确指定 `serverPath`，也可以使用单独克隆并构建的上游服务器。
+插件在工程的 `Packages` 或 `Library/PackageCache` 下查找 `com.gamelovers.mcp-unity` 的服务器。确认工程缺少该包时，绑定会报 `codergamester_missing`。存在多个缓存版本时需明确指定 `serverPath`，也可以使用单独克隆并构建的上游服务器。
 
 桥接进程读取工程的 `ProjectSettings/McpUnitySettings.json`，默认使用该工程的认证文件。不要把 token 提交到 Git。绑定只接受可核实归属的本机回环端点，不支持远程或通配监听地址。连接断开后，编辑器工具会撤下；此前发出的写入仍可能已经生效，重新绑定后应先回读。
 

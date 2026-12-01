@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Context, Service } from '@deepseek-ai/cordis';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
 import { SkillRegistry } from '@deepseek-ai/dsh-skill';
@@ -127,6 +130,40 @@ test('topic skills appear only in the loading agent, and exact registrations lea
       } finally { await owner.dispose(); }
     }
   } finally { undoSkill(); undoForeign(); await h.dispose(); }
+});
+
+test('bind reports a missing CoderGamester package as a read-only tool error', async () => {
+  const h = runtime(), agent = await h.add();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unity-bind-missing-'));
+  const manifest = path.join(root, 'Packages/manifest.json');
+  const owner = h.ctx.plugin(ctx => apply(ctx, {})); await owner;
+  const undoSkill = h.ctx.tools.register(tool('skill', async ({ name }, { agent }) => valueOf(await h.ctx.skills.get(name, { scope: agent }))));
+  try {
+    for (const dir of ['Assets', 'Packages', 'ProjectSettings']) await mkdir(path.join(root, dir));
+    await writeFile(manifest, '{"dependencies":{}}');
+    assert.equal((await h.execute(agent, 'skill', { name: 'unity' })).isError, false);
+    assert.ok((await h.catalog(agent)).includes('unity-install-codergamester'));
+    const bind = () => h.execute(agent, 'unity_project', { action: 'bind', projectPath: root });
+    const missing = await bind();
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /\bcodergamester_missing\b/);
+    const loaded = await h.execute(agent, 'unity_load_tools', { groups: ['editor'] });
+    assert.deepEqual(loaded.value.binding, { status: 'disconnected', projectPath: await realpath(root) });
+    assert.deepEqual(h.names(agent), base);
+    assert.deepEqual((await readdir(root)).sort(), ['Assets', 'Packages', 'ProjectSettings']);
+    assert.deepEqual(await readdir(path.join(root, 'Packages')), ['manifest.json']);
+    assert.deepEqual(await readdir(path.join(root, 'Assets')), []);
+    assert.deepEqual(await readdir(path.join(root, 'ProjectSettings')), []);
+
+    await writeFile(manifest, '{"dependencies":{"com.gamelovers.mcp-unity":"1.5.0"}}');
+    const unbuilt = await bind();
+    assert.equal(unbuilt.isError, true);
+    assert.match(unbuilt.content[0].text, /Built CoderGamester server not found/);
+    assert.doesNotMatch(unbuilt.content[0].text, /\bcodergamester_missing\b/);
+  } finally {
+    undoSkill(); await owner.dispose(); await h.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('editor groups expose only the current session generation, never a fork or stale executor', async () => {
