@@ -4,10 +4,14 @@ import { createEngineTools, normalizeEngineArgs } from '../lib/engine-tools.mjs'
 const prefix = 'mcp__unity__';
 const raw = (name, properties = {}, required = []) => ({ name: prefix + name, description: name, parameters: { type: 'object', properties, required, additionalProperties: false }, output: { schema: {}, render: () => [] }, execute: async (args, exec) => ({ content: [{ type: 'text', text: JSON.stringify({ name, args, marker: exec?.marker }) }] }) });
 test('transform group maps actions without inventing unused arguments or dropping exec', async () => {
-  const tools = createEngineTools([raw('move_gameobject', { instanceId: {}, objectPath: {}, position: {}, space: {}, relative: {} }, ['position']), raw('set_transform', { instanceId: {}, position: {} }), raw('get_scene_info')]);
+  const tools = createEngineTools([raw('move_gameobject', { instanceId: {}, objectPath: { type: 'string' }, position: {}, space: { type: 'string', enum: ['local', 'world'] }, relative: {} }, ['position']), raw('set_transform', { instanceId: {}, position: {} }), raw('get_scene_info')]);
   const transform = tools.find(t => t.name === 'unity_transform');
-  const result = await transform.execute({ action: 'translate', instanceId: 42, position: { x: 1, y: 2, z: 3 }, relative: true }, { marker: 'forwarded' });
-  assert.deepEqual(JSON.parse(result.content[0].text), { name: 'move_gameobject', args: { instanceId: 42, position: { x: 1, y: 2, z: 3 }, relative: true }, marker: 'forwarded' });
+  const position = { x: 0, y: 2, z: 3 };
+  const result = await transform.execute(Object.freeze({ action: 'translate', instanceId: 42, objectPath: '', space: '', position, relative: false }), { marker: 'forwarded' });
+  assert.deepEqual(JSON.parse(result.content[0].text), { name: 'move_gameobject', args: { instanceId: 42, position, relative: false }, marker: 'forwarded' });
+  const set = await transform.execute({ action: 'set', instanceId: 42, position, space: '' });
+  assert.deepEqual(JSON.parse(set.content[0].text).args, { instanceId: 42, position });
+  await assert.rejects(transform.execute({ action: 'set', instanceId: 42, position, space: 'local' }), /space is not valid/);
   await assert.rejects(transform.execute({ action: 'translate', instanceId: 42 }), /position is required/);
   await assert.rejects(transform.execute({ action: 'set', instanceId: 42, relative: true }), /relative is not valid/);
   assert.equal(tools.some(t => t.name === prefix + 'move_gameobject'), false);
@@ -34,6 +38,13 @@ test('reparent accepts the live nullable schema without weakening parent checks'
   for (const parent of [{}, { newParent: ' ' }, { newParent: 2 }, { newParentId: 1.5 }, { newParentId: 0 }, { newParentId: '2' }, { newParent: null, newParentId: 2 }, { newParent: null, worldPositionStays: false }]) {
     await assert.rejects(sent(parent));
   }
+});
+test('batch operations preserve exact correlation IDs and opaque parameters', async () => {
+  const tool = createEngineTools([raw('batch_execute', { operations: {
+    type: 'array', items: { type: 'object', properties: { tool: { type: 'string' }, id: { type: 'string' }, params: { type: 'object' } }, required: ['tool'] },
+  } }, ['operations'])])[0];
+  const args = { operations: [{ tool: 'update_component', id: '', params: { text: '' } }, { tool: 'get_scene_info' }] };
+  assert.deepEqual(JSON.parse((await tool.execute(args)).content[0].text).args, args);
 });
 test('bounded read defaults preserve explicit detailed requests', () => {
   assert.deepEqual(normalizeEngineArgs('get_gameobject', { idOrName: '42' }), { idOrName: '42', maxDepth: 0, includeComponents: true, includeComponentProperties: false });
