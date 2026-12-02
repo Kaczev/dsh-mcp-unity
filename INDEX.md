@@ -12,7 +12,7 @@
 - [README.md](README.md): engine prerequisites, DSH setup and tool loading.
 - [lib/project.mjs](lib/project.mjs): read-only editor inventory, separate profile hints and session binding, and project action routing.
 - [test/project.test.mjs](test/project.test.mjs): inventory privacy/read-only checks and action routing.
-- [lib/session-bindings.mjs](lib/session-bindings.mjs): one target per session, explicit startup/recovery, and generation cleanup; [binding tests](test/session-bindings.test.mjs).
+- [lib/session-bindings.mjs](lib/session-bindings.mjs): explicit session binding, verified automatic reconnection, and stable definitions across private MCP inventories; [binding tests](test/session-bindings.test.mjs).
 - [lib/editor-identity.mjs](lib/editor-identity.mjs): Windows process instance, loopback listener, and established socket ownership checks; [identity tests](test/editor-identity.test.mjs).
 - [lib/one-shot-tunnel.mjs](lib/one-shot-tunnel.mjs): forwards the WebSocket upgrade and frames over one verified socket; [tunnel tests](test/one-shot-tunnel.test.mjs).
 - [lib/private-bridge.mjs](lib/private-bridge.mjs): private stdio MCP lifecycle and tool discovery.
@@ -23,7 +23,8 @@
 - [docs/release-v0.0.5.md](docs/release-v0.0.5.md): editor readiness wait, installation guard and verification limits.
 - [lib/project-lifecycle.mjs](lib/project-lifecycle.mjs): project-local request/response bridge, fresh readiness handshake, save acknowledgement and verified normal exit.
 - [lib/install-codergamester.mjs](lib/install-codergamester.mjs): pinned package preparation and auto-start requests without MCP.
-- [engine/Editor/ProjectBridge.cs](engine/Editor/ProjectBridge.cs): Editor-side save safety checks and lifecycle actions.
+- [lib/editor-operations.mjs](lib/editor-operations.mjs): submit one Play, Stop or compile request to the pinned editor and wait for its result; [operation tests](test/editor-operations.test.mjs).
+- [engine/Editor/ProjectBridge.cs](engine/Editor/ProjectBridge.cs): lifecycle actions and Play Mode / compilation tracking across assembly reloads.
 - [test/project-lifecycle.test.mjs](test/project-lifecycle.test.mjs): installation preservation and lifecycle failure/exit checks.
 - [scripts/verify-connection.mjs](scripts/verify-connection.mjs): read-only MCP scene probe against the isolated fixture, without changing DSH configuration.
 - [scripts/verify-editor.mjs](scripts/verify-editor.mjs): local isolated Tuanjie validation launcher (requires the recorded local editor path).
@@ -36,9 +37,9 @@
 - [test/configure-project.test.mjs](test/configure-project.test.mjs): configuration safety and concurrency checks.
 - [docs/release-v0.0.2.md](docs/release-v0.0.2.md): configuration tool release and live verification.
 - [docs/release-v0.0.8.md](docs/release-v0.0.8.md): asynchronous MCP discovery visibility fix and regression evidence.
-- [lib/lazy-tools.mjs](lib/lazy-tools.mjs): per-agent skill activation, tool groups, and current binding visibility.
+- [lib/lazy-tools.mjs](lib/lazy-tools.mjs): per-agent skill activation, tool groups, and registration by binding definition identity.
 - [test/connection.test.mjs](test/connection.test.mjs), [test/lazy-tools.test.mjs](test/lazy-tools.test.mjs): offline verification.
-- [test/runtime.test.mjs](test/runtime.test.mjs): offline Cordis checks for cold agents, skill-only activation, group loading, fork isolation, reconnects and disposal.
+- [test/runtime.test.mjs](test/runtime.test.mjs): Cordis checks for skill activation, group loading, fork isolation, and stable tool registration and result projection across bridge changes.
 - [docs/design/icon.html](docs/design/icon.html): canonical Krea icon preview.
 - [docs/release-v0.0.1.md](docs/release-v0.0.1.md): release notes, verification and dependency audit limits.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): upstream and artwork provenance.
@@ -50,3 +51,4 @@
 - [0.0.11 release notes](docs/release-v0.0.11.md): English skill documentation and verification scope.
 - [0.1.0 发布说明](docs/release-v0.1.0.md)：`unity` 技能准入，以及 setup、capture、editor 分组加载。
 - [0.1.1 发布说明](docs/release-v0.1.1.md)：Unity 技能补充目标核对、写后回读和未保存工作保护。
+- [0.1.5 发布说明](docs/release-v0.1.5.md) 记录长操作完成确认、断线恢复和现场验证。

@@ -5,7 +5,7 @@ description: Use for Unity or Tuanjie project discovery, editor connections, sce
 
 # Unity and Tuanjie
 
-Load `unity` in the agent that will operate the editor (`skill` or `/unity`). This enables `unity_project`, `unity_load_tools`, and the topic skills below. Copying the text or forking the conversation does not activate them. DSH startup and skill loading never connect Unity MCP. `setup`, `capture`, and `editor` are tool groups, not skills. The `editor` group exposes engine tools only when this agent loads it and the current session has a verified binding. New sessions and independent forks do not inherit a binding.
+Load `unity` in the agent that will operate the editor (`skill` or `/unity`). This enables `unity_project`, `unity_load_tools`, and the topic skills below. Copying the text or forking the conversation does not activate them. DSH startup and skill loading never connect Unity MCP. `setup`, `capture`, and `editor` are tool groups, not skills. The `editor` group exposes engine tools after this agent loads it and the session verifies a binding. Tools stay listed during automatic reconnection, but calls are rejected until the binding recovers. New sessions and independent forks do not inherit a binding.
 
 - `unity-project-context`: identify the project and editor, verify the MCP target, manage editor lifecycle.
 - `unity-install-codergamester`: prepare and verify an authorized installation.

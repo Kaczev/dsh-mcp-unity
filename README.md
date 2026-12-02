@@ -17,12 +17,10 @@
 需要 Node.js 22+、DSH `>=0.2.1-rc.3 <0.3.0`。当前 npm 发布版可在 DSH 插件管理中安装：
 
 ```text
-dsh-unity-mcp@0.1.4
+dsh-unity-mcp@0.1.5
 ```
 
-本地工程管理目前只支持 Windows。上游声明 Unity 2022.3+；本插件已在独立团结工程中验证，但不能保证所有 Unity / Tuanjie 版本都兼容。
-
-下文的会话绑定流程适用于本仓库版本；旧版发布包不提供这套流程。
+本地工程管理目前只支持 Windows。上游声明支持 Unity 2022.3 及以上版本。本插件已在团结引擎中验证。
 
 ## 连接你的工程
 
@@ -42,7 +40,7 @@ dsh-unity-mcp@0.1.4
 
 准备好后，调用 `unity_project({"action":"bind","projectPath":"C:/Projects/MyGame"})`。`bind` 必须指定绝对工程路径，会核对本机 Windows 编辑器和 MCP 端点是否匹配该工程，不会启动编辑器或安装依赖。绑定成功后，让要操作编辑器的 Agent 加载 `editor` 组，先做一次只读场景查询，再核对目标工程中有辨识度的对象或资源。
 
-每个会话只能绑定一个工程。同一工程的连接健康时，再次 `bind` 不会重复连接；连接失败后，显式 `bind` 同一工程可以重连。要换工程，先调用 `unity_project({"action":"unbind"})`（不传 `projectPath`），再绑定新工程。新会话和独立派生的会话不继承绑定。
+每个会话只能绑定一个工程。连接正常时，对同一工程再次 `bind` 会沿用连接。要换工程，先调用 `unity_project({"action":"unbind"})`（不传 `projectPath`），再绑定新工程。新会话和独立派生的会话不继承绑定。
 
 ### 自己在工程里安装
 
@@ -70,7 +68,9 @@ dsh-unity-mcp@0.1.4
 
 保存会处理所有已加载的具名场景和修改资源；未命名场景需先在编辑器中选择保存路径。Play Mode 和 Prefab Mode 会阻止保存与关闭。关闭只有在保存成功后才请求正常退出，并确认目标工程进程结束；不强杀，不提供丢弃修改选项。超时可能意味着操作已开始，重试前先检查编辑器。
 
-就绪、保存、关闭和安装使用本插件分发的 Editor 桥接。首次使用会在 `Assets/Editor/DshUnityMcp` 写入脚本，可能触发编译；官方未改动的 0.0.4 桥接会备份后升级，自定义或未知内容不覆盖。安装修改包依赖或已有自动启动设置前也会保留 `.dsh-backup`。
+`unity_play` 的 `play` 和 `stop` 会等编辑器确认目标模式。`mcp__unity__recompile_scripts` 在 Edit Mode 请求重新编译，返回错误和警告数量。编译成功时会等程序集重载和编辑器恢复更新。三种操作默认最多等 10 分钟，可用 `timeoutMs` 缩短等待。收到带 `operationId` 的 `unconfirmed` 时，用 `unity_project` 的 `operation` 动作查询同一次操作。请在同一个会话中查询，并在发送下一次写操作前核实编辑器状态。
+
+这些操作与就绪、保存、关闭和安装共用 `Assets/Editor/DshUnityMcp` 下的桥接脚本。首次安装或升级可能触发编译，Play、Stop 和重新编译会先确认编辑器处于 Edit Mode 才安装。升级时会把已知旧版本备份到 `Library/DshUnityMcp`，遇到自定义或未知版本时会报告冲突。安装修改包依赖或已有自动启动设置前也会保留 `.dsh-backup`。
 
 ## 配置
 
@@ -93,7 +93,7 @@ dsh-unity-mcp@0.1.4
 
 插件在工程的 `Packages` 或 `Library/PackageCache` 下查找 `com.gamelovers.mcp-unity` 的服务器。确认工程缺少该包时，绑定会报 `codergamester_missing`。存在多个缓存版本时需明确指定 `serverPath`，也可以使用单独克隆并构建的上游服务器。
 
-桥接进程读取工程的 `ProjectSettings/McpUnitySettings.json`，默认使用该工程的认证文件。不要把 token 提交到 Git。绑定只接受可核实归属的本机回环端点，不支持远程或通配监听地址。连接断开后，编辑器工具会撤下；此前发出的写入仍可能已经生效，重新绑定后应先回读。
+桥接进程读取工程的 `ProjectSettings/McpUnitySettings.json`，默认使用该工程的认证文件。不要把 token 提交到 Git。绑定只接受可核实归属的本机回环端点，不支持远程或通配监听地址。
 
 ## 排障
 
@@ -102,7 +102,8 @@ dsh-unity-mcp@0.1.4
 - **安装等待失败**：运行中的工程尚未回应就绪检查，依赖未修改。先让工程完成加载；若修改过桥接源码，需人工处理冲突。
 - **Built CoderGamester server not found**：确认引擎包已经安装且 Node 服务器已构建，或手工设置 `serverPath`。
 - **Multiple cached CoderGamester servers found**：明确选择 `serverPath`。
-- **端口占用、认证失败或工具调用失败**：先检查目标工程的 Server Window、端口、认证文件和 DSH MCP 日志。连接失败后，对同一工程显式执行 `bind`，再用只读查询核对场景。若失败的是写操作，先确认是否已生效，再决定是否重试。
+- **切换 Play Mode 或编译时断线**。用 `unity_project list` 查看绑定。`reconnecting` 表示插件正在尝试恢复原编辑器实例的连接，通常最多等 60 秒。等待 Play、Stop 或编译结果时，重连窗口可以延长。已加载的工具会保留，这期间发起的编辑器调用会直接报错，不会排队或重放。恢复后先查场景和 Play Mode 状态；断线前发出的写操作可能已经生效，先回读再决定要不要重试。
+- **绑定显示 `disconnected`**。首次绑定失败或自动重连超时都可能进入这个状态。已失效的编辑器工具会撤下。检查目标工程的 Server Window、端口、认证文件和 DSH MCP 日志后，对同一工程执行 `bind`，再用只读查询核对场景。已加载的 `editor` 组无需重新加载。
 
 ## 开发与来源
 

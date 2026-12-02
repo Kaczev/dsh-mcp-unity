@@ -72,6 +72,30 @@ test('Play action reaches upstream action rather than being consumed by grouping
   assert.deepEqual(JSON.parse((await tool.execute({ action: 'status' })).content[0].text).args, {});
   assert.throws(() => tool.execute({ action: 'stop', typo: true }), /only action/);
 });
+test('verified Play and compilation are routed to the editor operation, including argument validation', async () => {
+  const calls = [];
+  const exec = { marker: 'exec' };
+  const [play, compile, batch] = createEngineTools([
+    raw('get_play_mode_status'), raw('set_play_mode_status', { action: {} }, ['action']),
+    raw('recompile_scripts'), raw('batch_execute', { operations: { type: 'array' } }, ['operations'])
+  ], async (action, input, context) => {
+    assert.equal(context, exec);
+    calls.push([action, input]);
+    return { status: 'completed' };
+  });
+  assert.equal((await play.execute({ action: 'play' }, exec)).status, 'completed');
+  assert.equal((await play.execute({ action: 'stop', timeoutMs: 2000 }, exec)).status, 'completed');
+  assert.match((await play.execute({ action: 'pause' }, exec)).content[0].text, /set_play_mode_status/);
+  assert.throws(() => play.execute({ action: 'status', timeoutMs: 2000 }, exec), /only action/);
+  assert.equal((await compile.execute({ returnWithLogs: false, logsLimit: 0 }, exec)).status, 'completed');
+  await assert.rejects(compile.execute({ logsLimit: 1.5 }, exec), /integer/);
+  await assert.rejects(batch.execute({ operations: [{ tool: 'recompile_scripts' }] }, exec), /directly/);
+  assert.deepEqual(calls, [
+    ['play', { action: 'play' }], ['stop', { action: 'stop', timeoutMs: 2000 }],
+    ['compile', { returnWithLogs: false, logsLimit: 0 }]
+  ]);
+});
+
 test('Play preserves upstream rendering and content projection', () => {
   const status = raw('get_play_mode_status'), control = raw('set_play_mode_status', { action: {} });
   status.output.render = args => ({ status: args });

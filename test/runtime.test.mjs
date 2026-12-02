@@ -166,7 +166,7 @@ test('bind reports a missing CoderGamester package as a read-only tool error', a
   }
 });
 
-test('editor groups expose only the current session generation, never a fork or stale executor', async () => {
+test('editor groups keep registrations across a refresh and reconnect without exposing them to forks', async () => {
   const h = runtime(), a = await h.add(), b = await h.add(), [skill] = readPackagedSkills(directory);
   const raw = 'mcp__unity__get_scene_info';
   const launches = [];
@@ -175,7 +175,8 @@ test('editor groups expose only the current session generation, never a fork or 
     bindings = createSessionBindings(ctx, {}, {
       root: async value => value,
       resolve: async root => ({ launch: { cwd: root } }),
-      pin: async () => ({ pid: 42 }),
+      pin: async () => ({ pid: 42, verify: async () => {} }),
+      delay: async () => {},
       tunnel: async (_, lost) => { launches.push({ lost, closes: 0, disposals: 0 }); const run = launches.at(-1); return { port: 1234, close: () => { run.closes++; } }; },
       bridge: (_, config, publish) => {
         const run = launches.at(-1);
@@ -213,14 +214,36 @@ test('editor groups expose only the current session generation, never a fork or 
     await h.execute(b, 'unity_load_tools', { groups: ['editor'] });
     assert.equal((await h.execute(b, 'unity_scene', { action: 'info' })).value, 'B');
     launches[0].publish(null);
-    launches[0].publish([tool(raw, () => 'refreshed')]);
-    assert.throws(() => prior.execute({ action: 'info' }, { agent: a }), /unavailable/);
-    assert.equal((await h.execute(a, 'unity_scene', { action: 'info' })).value, 'refreshed');
+    assert.equal(h.ctx.tools.get('unity_scene', a), prior);
+    const unavailable = await h.execute(a, 'unity_scene', { action: 'info' });
+    assert.equal(unavailable.isError, true);
+    assert.match(unavailable.content[0].text, /temporarily unavailable.*not sent/);
+    const running = Promise.withResolvers(), done = Promise.withResolvers();
+    const sceneTool = (label, execute) => {
+      const calls = new WeakSet();
+      return { ...tool(raw, (_, exec) => { calls.add(exec); return execute(); }),
+        projectContent: (exec, result) => calls.has(exec) && !result.isError ? [{ type: 'text', text: label }] : undefined };
+    };
+    launches[0].publish([sceneTool('old projection', () => { running.resolve(); return done.promise; })]);
+    assert.equal(h.ctx.tools.get('unity_scene', a), prior);
+    const inFlight = h.execute(a, 'unity_scene', { action: 'info' });
+    await running.promise;
+    launches[0].publish(null);
+    launches[0].publish([sceneTool('new projection', () => 'refreshed')]);
+    done.resolve('old result');
+    const beforeSwap = await inFlight;
+    assert.equal(beforeSwap.value, 'old result');
+    assert.equal(beforeSwap.content[0].text, 'old projection');
+    const afterSwap = await h.execute(a, 'unity_scene', { action: 'info' });
+    assert.equal(afterSwap.value, 'refreshed');
+    assert.equal(afterSwap.content[0].text, 'new projection');
     launches[0].lost();
-    assert.equal(bindings.describe(a).status, 'disconnected'); assert.deepEqual(h.names(a), base);
+    assert.deepEqual(h.names(a), [...base, 'unity_scene'], 'a transient disconnect must not unpublish the editor catalog');
+    assert.equal(bindings.describe(a).status, 'reconnecting');
     assert.deepEqual(h.names(b), [...base, 'unity_scene']);
     assert.equal(launches.length, 2);
     await bind(a, 'A'); assert.equal(launches.length, 3);
+    assert.equal(h.ctx.tools.get('unity_scene', a), prior);
     launches[0].publish([tool(raw, () => 'stale')]);
     assert.equal((await h.execute(a, 'unity_scene', { action: 'info' })).value, 'A');
     await bindings.unbind(a); assert.equal(bindings.describe(a).status, 'unbound');

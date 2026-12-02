@@ -95,30 +95,309 @@ test('MCP discovery alone does not expose editor tools after a failed scene prob
   } finally { await h.dispose(); }
 });
 
-test('an explicit retry waits for old private MCP shutdown and verifies a new scene read', async () => {
-  const disposed = Promise.withResolvers();
-  let launches = 0, closes = 0, probes = 0, lose;
+test('automatic recovery waits for shutdown, retries a failed probe and never sends or replays editor calls', { timeout: 4000 }, async () => {
+  const disposed = Promise.withResolvers(), probing = Promise.withResolvers(), ready = Promise.withResolvers();
+  const runs = [], probes = [], edits = [], tunnels = [], backoffs = [];
+  let pins = 0, verifications = 0, announcements = 0;
+  const pinned = { pid: 42, verify: async () => { verifications++; } };
+  const h = harness({
+    resolve: async () => ({ launch: {} }),
+    pin: async () => { pins++; return pinned; },
+    delay: async ms => { backoffs.push(ms); },
+    tunnel: async (editor, lost) => {
+      assert.equal(editor, pinned);
+      const tunnel = { lost, closes: 0, port: 5555, close: () => { tunnel.closes++; } };
+      tunnels.push(tunnel);
+      return tunnel;
+    },
+    bridge: (_, __, publish) => {
+      const id = runs.length + 1;
+      const run = { publish, disposals: 0 };
+      runs.push(run);
+      publish([
+        raw(async () => {
+          probes.push(id);
+          if (id === 2) throw Error('editor still reloading');
+          if (id === 3) { probing.resolve(); await ready.promise; }
+          return id;
+        }),
+        { ...raw(() => {
+          edits.push(id);
+          if (id === 1) { tunnels[0].lost(); throw Error('result unknown'); }
+          return id;
+        }), name: 'mcp__unity__mock_write', output: { schema: {}, render: () => [] } }
+      ]);
+      return { ready: Promise.resolve(), dispose() { run.disposals++; return id === 1 ? disposed.promise : undefined; } };
+    }
+  });
+  const unsubscribe = h.manager.subscribe(() => { announcements++; });
+  const exec = { agent: h.agent };
+  try {
+    await h.bind();
+    const [scene, edit] = h.manager.tools(h.agent);
+    await assert.rejects(edit.execute({}, exec), /result unknown/);
+    assert.equal(h.manager.describe(h.agent).status, 'reconnecting');
+    assert.deepEqual(h.manager.tools(h.agent), [scene, edit]);
+    await assert.rejects(edit.execute({}, exec), /reconnecting.*not sent/);
+    await assert.rejects(h.bind('different'), /Unbind before switching/);
+    const canceled = new AbortController();
+    const waiting = assert.rejects(h.manager.bind(h.agent, { projectPath: 'target' }, canceled.signal), /canceled/);
+    await new Promise(resolve => setImmediate(resolve));
+    canceled.abort(); await waiting;
+    assert.equal(runs.length, 1, 'no private bridge starts before old shutdown completes');
+    disposed.resolve();
+    await probing.promise;
+    assert.deepEqual(probes, [1, 2, 3]);
+    assert.deepEqual(backoffs, [500, 1000]);
+    runs[0].publish([]); runs[1].publish([]); tunnels[0].lost(); tunnels[1].lost();
+    await assert.rejects(scene.execute({ action: 'info' }, exec), /reconnecting.*not sent/);
+    const joined = h.bind();
+    ready.resolve();
+    assert.equal((await joined).status, 'connected');
+    assert.equal(pins, 1);
+    assert.equal(verifications, 2);
+    assert.equal(h.manager.tools(h.agent)[1], edit);
+    assert.deepEqual(edits, [1]);
+    assert.equal(await edit.execute({}, exec), 3);
+    assert.equal(announcements, 1);
+  } finally {
+    disposed.resolve(); ready.resolve(); unsubscribe(); await h.dispose();
+  }
+  assert.deepEqual(tunnels.map(run => run.closes), [1, 1, 1]);
+  assert.deepEqual(runs.map(run => run.disposals), [1, 1, 1]);
+});
+
+test('confirmed Play waits for the same binding to recover without dispatching twice', { timeout: 4000 }, async () => {
+  const proof = Promise.withResolvers(), probing = Promise.withResolvers();
+  const editor = { pid: 42, verify: async () => {} };
+  let lose, attempts = 0, dispatches = 0, settled = false;
+  const h = harness({
+    resolve: async () => ({ launch: {} }),
+    pin: async () => editor,
+    delay: async () => {},
+    tunnel: async (_, lost) => { lose = lost; return { port: 5555, close() {} }; },
+    bridge: (_, __, publish) => {
+      const recovering = ++attempts > 1;
+      publish([
+        raw(async () => { if (recovering) { probing.resolve(); await proof.promise; } }),
+        ...['get_play_mode_status', 'set_play_mode_status'].map(name => ({
+          ...raw(() => { throw Error('Play should use the editor operation'); }),
+          name: 'mcp__unity__' + name,
+          output: { schema: {}, render: () => [] }
+        }))
+      ]);
+      return { ready: Promise.resolve(), dispose() {} };
+    },
+    operations: {
+      recoveryBudget: () => 1000,
+      async start(context, action) {
+        assert.equal(context.editor, editor);
+        assert.equal(action, 'play');
+        dispatches++;
+        lose();
+        return { status: 'completed', isPlaying: true };
+      }
+    }
+  });
+  try {
+    await h.bind();
+    const before = h.manager.tools(h.agent);
+    const play = before.find(tool => tool.name === 'unity_play');
+    const result = play.execute({ action: 'play' }, { agent: h.agent }).finally(() => { settled = true; });
+    await probing.promise;
+    assert.equal(settled, false);
+    assert.equal(h.manager.describe(h.agent).status, 'reconnecting');
+    assert.equal(h.manager.tools(h.agent), before);
+    proof.resolve();
+    assert.deepEqual(await result, { status: 'completed', isPlaying: true, bindingStatus: 'connected' });
+    assert.equal(dispatches, 1);
+    assert.equal(h.manager.tools(h.agent), before);
+  } finally { proof.resolve(); await h.dispose(); }
+});
+
+test('default recovery keeps tools through a late listener and bounds a stalled attempt', { timeout: 4000 }, async t => {
+  let elapsed = 0;
+  const deadlines = [];
+  function advance(ms) {
+    elapsed += ms;
+    for (const { at, controller } of deadlines) {
+      if (elapsed >= at && !controller.signal.aborted) controller.abort();
+    }
+  }
+  let lose, sockets = 0, announcements = 0;
+  const verifications = [];
+  const editor = { pid: 42, async verify() {
+    verifications.push(elapsed);
+    if (verifications.length === 1) {
+      advance(20000);
+      return new Promise(() => {});
+    }
+    if (elapsed < 38000) {
+      advance(3000);
+      throw Error('no listener');
+    }
+    advance(4000);
+  } };
+  const h = harness({
+    resolve: async () => ({ launch: {} }),
+    pin: async () => editor,
+    delay: async ms => advance(ms),
+    tunnel: async (pinned, lost) => {
+      assert.equal(pinned, editor);
+      lose = lost;
+      if (++sockets > 1) advance(8000);
+      return { port: 5555, close() {} };
+    },
+    bridge: (_, __, publish) => {
+      publish([raw(() => { if (sockets > 1) advance(1000); return sockets; })]);
+      return { ready: Promise.resolve(), dispose() {} };
+    }
+  });
+  h.manager.subscribe(() => { announcements++; });
+  try {
+    const connected = await h.bind();
+    const before = h.manager.tools(h.agent);
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      const controller = new AbortController();
+      deadlines.push({ at: elapsed + ms, controller });
+      return controller.signal;
+    });
+    lose();
+    assert.equal(h.manager.describe(h.agent).status, 'reconnecting');
+    assert.equal(h.manager.tools(h.agent), before);
+    const joined = h.manager.bind(h.agent, { projectPath: 'target', timeoutMs: 90000 });
+    assert.deepEqual(await joined, connected);
+    assert.deepEqual(verifications, [500, 21500, 26500, 33500, 40500]);
+    assert.equal(sockets, 2);
+    assert.equal(elapsed, 53500);
+    assert.equal(h.manager.tools(h.agent), before);
+    assert.equal(announcements, 1);
+  } finally { await h.dispose(); }
+});
+
+test('a full inventory swap preserves unchanged tools and invalidates changed and removed tools', async () => {
+  let update, announcements = 0;
+  const make = (name, version, shape = {}) => ({
+    ...raw(() => version), name: `mcp__unity__${name}`, description: name,
+    output: { schema: {}, render: () => [] }, ...shape
+  });
   const h = harness({
     resolve: async () => ({ launch: {} }),
     pin: async () => ({ pid: 42 }),
-    tunnel: async (_, lost) => { lose = lost; return { port: 5555, close: () => { closes++; } }; },
+    tunnel: async () => ({ port: 5555, close() {} }),
     bridge: (_, __, publish) => {
-      const id = ++launches;
-      publish([raw(async () => { probes++; })]);
-      return { ready: Promise.resolve(), dispose: () => id === 1 ? disposed.promise : undefined };
+      update = publish;
+      publish([raw(() => 1), make('changed', 1), make('output', 1), make('removed', 1)]);
+      return { ready: Promise.resolve(), dispose() {} };
     }
   });
-  await h.bind(); lose();
-  assert.equal(h.manager.describe(h.agent).status, 'disconnected');
-  await assert.rejects(h.bind('different'), /Unbind before switching/);
-  const retry = h.bind();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(launches, 1);
-  disposed.resolve();
-  assert.equal((await retry).status, 'connected');
-  await h.dispose();
-  assert.deepEqual([launches, closes, probes], [2, 2, 2]);
+  h.manager.subscribe(() => { announcements++; });
+  try {
+    await h.bind();
+    const before = h.manager.tools(h.agent);
+    const [scene, changed, output, removed] = before;
+    const exec = { agent: h.agent };
+    update(null);
+    assert.equal(h.manager.tools(h.agent), before);
+    assert.equal(announcements, 1);
+    await assert.rejects(scene.execute({ action: 'info' }, exec), /temporarily unavailable.*not sent/);
+    update([raw(() => 2), make('changed', 2, { parameters: { type: 'object', properties: { x: { type: 'number' } } } }),
+      make('output', 2, { output: { schema: { type: 'number' }, render: () => [] } }), make('added', 2)]);
+    const after = h.manager.tools(h.agent);
+    assert.deepEqual(after.map(t => t.name), ['unity_scene', 'mcp__unity__changed', 'mcp__unity__output', 'mcp__unity__added']);
+    assert.equal(after[0], scene);
+    assert.notEqual(after[1], changed);
+    assert.notEqual(after[2], output);
+    for (const stale of [changed, output, removed]) await assert.rejects(stale.execute({}, exec), /unavailable/);
+    assert.equal(await scene.execute({ action: 'info' }, exec), 2);
+    assert.equal(await after[1].execute({ x: 3 }, exec), 2);
+    assert.equal(announcements, 2);
+  } finally { await h.dispose(); }
 });
+
+test('a replacement editor is never accepted by automatic recovery, but can be explicitly bound after expiry', { timeout: 4000 }, async () => {
+  let pins = 0, verifications = 0, sockets = 0, lose;
+  const h = harness({
+    resolve: async () => ({ launch: {} }),
+    pin: async () => ({ pid: 42 + pins++, verify: async () => { verifications++; throw Error('editor instance changed'); } }),
+    tunnel: async (_, lost) => { lose = lost; sockets++; return { port: 5555, close() {} }; },
+    bridge: (_, __, publish) => { publish([raw(() => sockets)]); return { ready: Promise.resolve(), dispose() {} }; },
+    reconnectTimeoutMs: 100,
+    delay: calls => calls === 500 ? Promise.resolve() : new Promise(() => {})
+  });
+  const expired = Promise.withResolvers();
+  h.manager.subscribe(() => { if (h.manager.describe(h.agent).status === 'disconnected') expired.resolve(); });
+  try {
+    const initial = await h.bind();
+    const [stale] = h.manager.tools(h.agent);
+    lose(); await expired.promise;
+    assert.deepEqual(h.manager.describe(h.agent), { ...initial, status: 'disconnected' });
+    assert.deepEqual(h.manager.tools(h.agent), []);
+    assert.deepEqual([pins, verifications, sockets], [1, 1, 1]);
+    assert.deepEqual(await h.bind(), { status: 'connected', projectPath: 'target', pid: 43 });
+    await assert.rejects(stale.execute({ action: 'info' }, { agent: h.agent }), /unavailable/);
+  } finally { await h.dispose(); }
+});
+
+test('manual bind deadlines do not discard an old bridge shutdown barrier', { timeout: 4000 }, async () => {
+  const stopped = Promise.withResolvers();
+  let launches = 0, lose;
+  const h = harness({
+    resolve: async () => ({ launch: {} }),
+    pin: async () => ({ pid: 42, verify: async () => {} }),
+    tunnel: async (_, lost) => { lose = lost; launches++; return { port: 5555, close() {} }; },
+    bridge: (_, __, publish) => {
+      const id = launches;
+      publish([raw(() => id)]);
+      return { ready: Promise.resolve(), dispose: () => id === 1 ? stopped.promise : undefined };
+    },
+    reconnectTimeoutMs: 50
+  });
+  const expired = Promise.withResolvers();
+  h.manager.subscribe(() => { if (h.manager.describe(h.agent).status === 'disconnected') expired.resolve(); });
+  try {
+    await h.bind(); lose(); await expired.promise;
+    const shortBind = () => h.manager.bind(h.agent, { projectPath: 'target', timeoutMs: 25 });
+    await assert.rejects(shortBind(), /binding timed out/);
+    await assert.rejects(shortBind(), /binding timed out/);
+    assert.equal(launches, 1);
+    const retry = h.bind();
+    stopped.resolve();
+    assert.equal((await retry).status, 'connected');
+    assert.equal(launches, 2);
+  } finally { stopped.resolve(); await h.dispose(); }
+});
+
+for (const shutdown of ['unbind', 'dispose']) {
+  test(`${shutdown} cancels recovery and rejects a late inventory and probe`, { timeout: 4000 }, async () => {
+    const probing = Promise.withResolvers(), probe = Promise.withResolvers();
+    let tunnels = 0, closes = 0, disposals = 0, lose, latePublish;
+    const h = harness({
+      resolve: async () => ({ launch: {} }),
+      pin: async () => ({ pid: 42, verify: async () => {} }),
+      delay: async () => {},
+      tunnel: async (_, lost) => { lose = lost; tunnels++; return { port: 5555, close: () => { closes++; } }; },
+      bridge: (_, __, publish) => {
+        latePublish = publish;
+        publish([raw(() => { if (tunnels === 2) { probing.resolve(); return probe.promise; } })]);
+        return { ready: Promise.resolve(), dispose: () => { disposals++; } };
+      }
+    });
+    try {
+      await h.bind();
+      const [stale] = h.manager.tools(h.agent);
+      lose(); await probing.promise;
+      const joined = assert.rejects(h.bind(), /canceled/);
+      await (shutdown === 'dispose' ? h.dispose() : h.manager.unbind(h.agent));
+      await joined;
+      latePublish([raw(() => 3)]); lose(); probe.resolve();
+      assert.deepEqual(h.manager.describe(h.agent), { status: 'unbound' });
+      assert.deepEqual(h.manager.tools(h.agent), []);
+      await assert.rejects(stale.execute({ action: 'info' }, { agent: h.agent }), /unavailable/);
+      assert.deepEqual([tunnels, closes, disposals], [2, 2, 2]);
+    } finally { probe.resolve(); await h.dispose(); }
+  });
+}
 
 test('only matching profile hints can override project MCP paths and endpoint', async () => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'unity-bind-'));
