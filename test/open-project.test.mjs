@@ -3,8 +3,42 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { openProject, projectFromCommandLine } from '../lib/open-project.mjs';
+import { openProject, powershell, projectFromCommandLine, windowsProcesses } from '../lib/open-project.mjs';
 import { listProjects } from '../lib/project.mjs';
+
+test('Windows inventory keeps full UTC ticks only when they agree with the CIM row', { skip: process.platform !== 'win32' }, async () => {
+  const rows = await windowsProcesses(script => powershell(`
+    $cimTime = [datetime]::new(639317811723456700, [DateTimeKind]::Utc)
+    $startTime = [datetime]::new(639317811723456703, [DateTimeKind]::Utc)
+    function Get-CimInstance {
+      param($ClassName, $Filter)
+      foreach ($id in 41..44) {
+        [pscustomobject]@{
+          ProcessId = $id
+          ExecutablePath = 'C:/Editor/Tuanjie.exe'
+          CommandLine = 'Tuanjie.exe -projectPath C:/Example'
+          CreationDate = if ($id -ne 44) { $cimTime }
+        }
+      }
+    }
+    function Get-Process {
+      param($Id)
+      switch ($Id) {
+        41 { [pscustomobject]@{ StartTime = $startTime.ToLocalTime() } }
+        42 { [pscustomobject]@{ StartTime = $startTime.AddTicks(10).ToLocalTime() } }
+        43 { throw 'Process exited' }
+        44 { [pscustomobject]@{ StartTime = $startTime.ToLocalTime() } }
+      }
+    }
+    ${script}
+  `));
+  assert.deepEqual([rows].flat().map(({ ProcessId, CreationDate }) => [ProcessId, CreationDate ?? null]), [
+    [41, '639317811723456703'], [42, null], [43, null], [44, null]
+  ]);
+  assert.equal(rows[0].ExecutablePath, 'C:/Editor/Tuanjie.exe');
+  assert.equal(rows[0].CommandLine, 'Tuanjie.exe -projectPath C:/Example');
+});
+
 test('process inventory ignores actual adb2 batch worker flags, not quoted values or other batch editors', async () => {
   const main = { ProcessId: 1, CommandLine: 'Tuanjie.exe -createProject C:/Test' };
   const worker = { ProcessId: 2, CommandLine: 'Tuanjie.exe "-adb2" "-batchMode" "-projectPath" "C:/Test"' };
@@ -13,6 +47,23 @@ test('process inventory ignores actual adb2 batch worker flags, not quoted value
   const adbOnly = { ProcessId: 5, CommandLine: 'Unity.exe -adb2 -projectPath C:/Test' };
   const result = await listProjects({}, { platform: 'win32', processes: async () => [worker, main, ordinaryBatch, unknown, adbOnly] });
   assert.deepEqual(result.projects.map(p => p.pid), [1, 3, 4, 5]);
+});
+test('process inventory excludes only the recognized Cowork Hub RPC host invocation', async () => {
+  const executable = String.raw`C:\Users\User\AppData\Local\Programs\Tuanjie Cowork\hub\tuanjie.exe`;
+  const hub = { ProcessId: 1, ExecutablePath: executable, CommandLine: `"${executable}" --tjhub-rpc-host` };
+  const variant = { ...hub, ProcessId: 2, CommandLine: `"${executable.replaceAll('\\', '/').toUpperCase()}" "--tjhub-rpc-host"` };
+  const otherExe = executable.replace('Tuanjie Cowork', 'Other');
+  const other = { ProcessId: 3, ExecutablePath: otherExe, CommandLine: `"${otherExe}" --tjhub-rpc-host` };
+  const missingPath = { ...hub, ProcessId: 4, ExecutablePath: null };
+  const missingArgs = { ...hub, ProcessId: 5, CommandLine: `"${executable}"` };
+  const differentRole = { ...hub, ProcessId: 6, CommandLine: `"${executable}" --tjhub-rpc-host-extra` };
+  const extraArgs = { ...hub, ProcessId: 7, CommandLine: `"${executable}" --tjhub-rpc-host -projectPath C:/Test` };
+  const mismatch = { ...hub, ProcessId: 8, CommandLine: other.CommandLine };
+  const result = await listProjects({}, {
+    platform: 'win32', processes: async () => [hub, variant, other, missingPath, missingArgs, differentRole, extraArgs, mismatch],
+  });
+  assert.deepEqual(result.projects.map(p => p.pid), [3, 4, 5, 6, 7, 8]);
+  assert.equal(result.projects.find(p => p.pid === 5).state, 'project_unknown');
 });
 test('command parsing handles quoted spaces and case', () => {
   assert.equal(projectFromCommandLine('Unity.exe -projectPath "C:/a b/工程" -logFile x'), 'C:/a b/工程');

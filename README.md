@@ -17,7 +17,7 @@
 需要 Node.js 22+、DSH `>=0.2.1-rc.3 <0.3.0`。当前 npm 发布版可在 DSH 插件管理中安装：
 
 ```text
-dsh-unity-mcp@0.1.5
+dsh-unity-mcp@0.1.6
 ```
 
 本地工程管理目前只支持 Windows。上游声明支持 Unity 2022.3 及以上版本。本插件已在团结引擎中验证。
